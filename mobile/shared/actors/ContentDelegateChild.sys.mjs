@@ -2,11 +2,13 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+import { AppConstants } from "resource://gre/modules/AppConstants.sys.mjs";
 import { GeckoViewActorChild } from "resource://gre/modules/GeckoViewActorChild.sys.mjs";
 
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  BrowserUtils: "resource://gre/modules/BrowserUtils.sys.mjs",
   ManifestObtainer: "moz-src:///dom/manifest/ManifestObtainer.sys.mjs",
   SelectionUtils: "resource://gre/modules/SelectionUtils.sys.mjs",
   SpellCheckHelper: "resource://gre/modules/InlineSpellChecker.sys.mjs",
@@ -120,17 +122,54 @@ export class ContentDelegateChild extends GeckoViewActorChild {
     return true;
   }
 
+  /**
+   * A desktop embedder's "open in new tab" clicks on a link: Command-click or
+   * a middle click, as in Firefox (browser/actors/ClickHandlerChild). Asks the
+   * embedder to open the link and cancels the navigation in this page.
+   */
+  #handleNewTabClick(aEvent) {
+    const isMac = AppConstants.platform == "macosx";
+    const wantsNewTab =
+      aEvent.button == 1 || (aEvent.button == 0 && isMac && aEvent.metaKey);
+    if (!isMac || aEvent.defaultPrevented || !wantsNewTab) {
+      return;
+    }
+    if (!aEvent.isTrusted) {
+      return;
+    }
+    const target = aEvent.composedTarget;
+    if (
+      target.isContentEditable ||
+      target.ownerDocument?.designMode == "on" ||
+      ChromeUtils.getClassName(target) == "HTMLInputElement" ||
+      ChromeUtils.getClassName(target) == "HTMLTextAreaElement"
+    ) {
+      return;
+    }
+    const [href] = lazy.BrowserUtils.hrefAndLinkNodeForClickEvent(aEvent);
+    if (!href || !["http", "https"].includes(Services.io.extractScheme(href))) {
+      return;
+    }
+    aEvent.preventDefault();
+    this.sendAsyncMessage("GeckoView:OpenInNewTab", { uri: href });
+  }
+
   // eslint-disable-next-line complexity
   handleEvent(aEvent) {
     debug`handleEvent: ${aEvent.type}`;
 
     switch (aEvent.type) {
+      case "click":
+        this.#handleNewTabClick(aEvent);
+        break;
       case "contextmenu": {
         if (aEvent.defaultPrevented) {
           return;
         }
 
-        if (this.#showActionMenu(aEvent)) {
+        // The action menu is the mobile selection toolbar. A right-click on
+        // macOS selects the word under it, which would hide the link's menu.
+        if (AppConstants.platform != "macosx" && this.#showActionMenu(aEvent)) {
           aEvent.preventDefault();
           return;
         }

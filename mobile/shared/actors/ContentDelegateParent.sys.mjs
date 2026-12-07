@@ -44,6 +44,13 @@ export class ContentDelegateParent extends GeckoViewActorParent {
         );
       }
 
+      case "GeckoView:OpenInNewTab": {
+        return this.eventDispatcher.sendRequest(
+          "GeckoView:OpenInNewTab",
+          aMsg.data
+        );
+      }
+
       case "GeckoView:WebAppManifest": {
         return this.eventDispatcher.sendRequest("GeckoView:WebAppManifest", {
           manifest: aMsg.data,

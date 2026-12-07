@@ -515,6 +515,7 @@ function startup() {
                 "MozDOMFullscreen:Request": {},
                 MozFirstContentfulPaint: {},
                 MozPaintStatusReset: {},
+                click: { mozSystemGroup: true },
                 contextmenu: { mozSystemGroup: true },
               },
             },

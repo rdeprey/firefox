@@ -1,0 +1,39 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# GeckoView for macOS: the shared GeckoView runtime (mobile/shared) built
+# against the desktop cocoa widget backend, for embedding in a host app.
+
+# Desktop history (Places) for now. MOZ_GECKOVIEW_HISTORY hands history to the
+# embedder, which suits Thunderbolt better, but GeckoViewHistory.cpp needs a
+# per-window EventDispatcher on the widget (nsWindow::GetEventDispatcher) that
+# the cocoa widget does not have yet.
+imply_option("MOZ_PLACES", True)
+
+imply_option("MOZ_APP_VENDOR", "Mozilla")
+imply_option("MOZ_APP_ID", "{54cb1506-4fba-426a-81bf-48f787fa97aa}")
+
+
+@depends(target)
+def check_target(target):
+    if target.os != "OSX":
+        die("Cannot build mobile/macos with a target other than a macOS one")
+
+
+set_config("MOZ_GECKOVIEW_MACOS", True)
+set_define("MOZ_GECKOVIEW_MACOS", True)
+
+include("../shared/moz.configure")
+include("../../toolkit/moz.configure")
+
+
+@depends(build_environment.topsrcdir)
+@imports(_import="mozpack.path", _as="mozpath")
+def package_allowed_dupes(topsrcdir):
+    return [
+        mozpath.join(topsrcdir, "mobile", "macos", "installer", "allowed-dupes.mn")
+    ]
+
+
+set_config("MOZ_PKG_ALLOWED_DUPES", package_allowed_dupes)

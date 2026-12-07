@@ -39,6 +39,17 @@
 #include "nsThreadUtils.h"
 #include "nsToolkit.h"
 #include "pratom.h"
+
+#ifdef MOZ_GECKOVIEW_MACOS
+namespace mozilla::widget {
+// GeckoViewMac.mm: runs the embedder's event loop in place of [NSApp run], if
+// the embedder gave one to GeckoViewMacMain. Returns false if it did not.
+bool RunGeckoViewEmbedderLoop();
+// GeckoViewMac.mm: keeps Gecko running with no windows open; the embedder
+// decides when the app quits.
+void InitGeckoViewEmbedder();
+}  // namespace mozilla::widget
+#endif
 #if !defined(RELEASE_OR_BETA) || defined(DEBUG)
 #  include "nsSandboxViolationSink.h"
 #endif
@@ -551,6 +562,9 @@ nsresult nsAppShell::Init() {
     }
 
     InitMemoryPressureObserver();
+#ifdef MOZ_GECKOVIEW_MACOS
+    mozilla::widget::InitGeckoViewEmbedder();
+#endif
   }
 
   nsresult rv = nsBaseAppShell::Init();
@@ -985,7 +999,15 @@ nsAppShell::Run(void) {
   nsresult rv = NS_OK;
   if (XRE_UseNativeEventProcessing()) {
     NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
-    [NSApp run];
+#ifdef MOZ_GECKOVIEW_MACOS
+    if (XRE_IsParentProcess() && mozilla::widget::RunGeckoViewEmbedderLoop()) {
+      // The embedder spun NSApp itself (e.g. a Tauri event loop) and it has
+      // returned: the app is quitting.
+    } else
+#endif
+    {
+      [NSApp run];
+    }
     NS_OBJC_END_TRY_IGNORE_BLOCK;
   } else {
     rv = nsBaseAppShell::Run();

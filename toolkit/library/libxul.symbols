@@ -5,6 +5,10 @@ MainProcessInit
 ChildProcessInit
 GeckoViewOpenWindow
 #endif
+#ifdef MOZ_GECKOVIEW_MACOS
+GeckoViewMacMain
+GeckoViewOpenWindow
+#endif
 #ifdef ANDROID
 *ffi*
 FT*

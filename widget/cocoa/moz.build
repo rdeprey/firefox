@@ -107,6 +107,29 @@ if not CONFIG["RELEASE_OR_BETA"] or CONFIG["MOZ_DEBUG"]:
         "nsSandboxViolationSink.h",
     ]
 
+# GeckoView for macOS (mobile/macos): reuse the platform-neutral parts of the
+# iOS GeckoView bridge (Foundation + JS only) and add an AppKit window opener.
+if CONFIG["MOZ_GECKOVIEW_MACOS"]:
+    EXPORTS.GeckoView += [
+        "/widget/uikit/GeckoViewSwiftSupport.h",
+        "GeckoViewMacBootstrap.h",
+    ]
+    EXPORTS.mozilla.widget += [
+        "/widget/uikit/EventDispatcher.h",
+        "/widget/uikit/GeckoViewSupport.h",
+        "/widget/uikit/IOSView.h",
+    ]
+    SOURCES += [
+        "/widget/uikit/EventDispatcher.mm",
+        "/widget/uikit/IOSBridge.mm",
+        "GeckoViewMac.mm",
+    ]
+    LOCAL_INCLUDES += [
+        "!/build",
+        "/toolkit/xre",
+        "/widget/uikit",
+    ]
+
 XPCOM_MANIFESTS += [
     "components.conf",
 ]

@@ -28,7 +28,9 @@
 #include "mozilla/dom/Document.h"
 #include "nsIAppStartup.h"
 #include "nsIContent.h"
-#include "nsIShellService.h"
+#ifdef MOZ_BUILD_APP_IS_BROWSER
+#  include "nsIShellService.h"
+#endif
 #include "nsIStringBundle.h"
 #include "nsToolkitCompsCID.h"
 

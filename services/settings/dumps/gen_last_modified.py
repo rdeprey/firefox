@@ -53,6 +53,7 @@ def main(output):
         "browser",
         "mobile/android",
         "mobile/ios",
+        "mobile/macos",
         "comm/mail",
         "comm/suite",
     ), (
@@ -65,7 +66,7 @@ def main(output):
         dumps_locations += ["services/settings/dumps/"]
     elif buildconfig.substs["MOZ_BUILD_APP"] == "mobile/android":
         dumps_locations += ["services/settings/dumps/"]
-    elif buildconfig.substs["MOZ_BUILD_APP"] == "mobile/ios":
+    elif buildconfig.substs["MOZ_BUILD_APP"] in ("mobile/ios", "mobile/macos"):
         dumps_locations += ["services/settings/dumps/"]
     elif buildconfig.substs["MOZ_BUILD_APP"] == "comm/mail":
         dumps_locations += ["services/settings/dumps/"]

@@ -20,8 +20,18 @@
 #endif
 
 #import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
+#import <TargetConditionals.h>
 #import <xpc/xpc.h>
+
+// The same bridge serves GeckoView on iOS (UIKit) and macOS (AppKit); only the
+// type of the view a session renders into differs.
+#if TARGET_OS_OSX
+#  import <AppKit/AppKit.h>
+typedef NSView GeckoViewNativeView;
+#else
+#  import <UIKit/UIKit.h>
+typedef UIView GeckoViewNativeView;
+#endif
 
 @protocol SwiftEventDispatcher;
 
@@ -57,7 +67,7 @@
 @end
 
 @protocol GeckoViewWindow <NSObject>
-- (UIView*)view;
+- (GeckoViewNativeView*)view;
 - (void)close;
 @end
 

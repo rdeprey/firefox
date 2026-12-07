@@ -210,6 +210,11 @@ static uint32_t sUniqueKeyEventId = 0;
 - (CALayer*)rootCALayer;
 - (void)updateRootCALayer;
 
+#ifdef MOZ_GECKOVIEW_MACOS
+- (BOOL)isEmbeddedInHost;
+- (void)dispatchContentCommand:(mozilla::EventMessage)aMessage;
+#endif
+
 #ifdef ACCESSIBILITY
 - (id<mozAccessible>)accessible;
 #endif
@@ -3502,12 +3507,23 @@ static gfx::IntPoint GetIntegerDeltaForEvent(NSEvent* aEvent) {
 // sheets are not in this view's responder chain, so the overrides below only
 // kick in when ChildView is the first responder -- i.e. when focus is in
 // Gecko content or chrome.
+//
+// GeckoView for macOS has no XUL menus, and the click comes from the host
+// app's menu, so the command goes straight to the focused content instead.
 - (void)undo:(id)aSender {
+#ifdef MOZ_GECKOVIEW_MACOS
+  [self dispatchContentCommand:eContentCommandUndo];
+#else
   [nsMenuBarX::sNativeEventTarget menuItemHit:aSender];
+#endif
 }
 
 - (void)redo:(id)aSender {
+#ifdef MOZ_GECKOVIEW_MACOS
+  [self dispatchContentCommand:eContentCommandRedo];
+#else
   [nsMenuBarX::sNativeEventTarget menuItemHit:aSender];
+#endif
 }
 
 - (void)unmarkText {
@@ -4021,10 +4037,72 @@ static gfx::IntPoint GetIntegerDeltaForEvent(NSEvent* aEvent) {
 - (BOOL)becomeFirstResponder {
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
 
-  return [super becomeFirstResponder];
+  BOOL became = [super becomeFirstResponder];
+#ifdef MOZ_GECKOVIEW_MACOS
+  // Embedded in a host window next to the host's own views, focus can move
+  // to us inside a window that is already key, which posts no key change.
+  if (became && [self isEmbeddedInHost] && self.window.isKeyWindow) {
+    [self viewsWindowDidBecomeKey];
+  }
+#endif
+  return became;
 
   NS_OBJC_END_TRY_BLOCK_RETURN(YES);
 }
+
+#ifdef MOZ_GECKOVIEW_MACOS
+- (BOOL)resignFirstResponder {
+  NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
+
+  BOOL resigned = [super resignFirstResponder];
+  if (resigned && [self isEmbeddedInHost] && self.window.isKeyWindow) {
+    [self viewsWindowDidResignKey];
+  }
+  return resigned;
+
+  NS_OBJC_END_TRY_BLOCK_RETURN(YES);
+}
+
+// Whether this view is shown in a host app's window rather than its own.
+- (BOOL)isEmbeddedInHost {
+  return mGeckoChild && self.window &&
+         self.window != mGeckoChild->GetNativeData(NS_NATIVE_WINDOW);
+}
+
+// A host app's Edit menu sends AppKit's standard actions to the first
+// responder; in Firefox the XUL menus run these commands instead. Content
+// commands go to the focused content process.
+- (void)dispatchContentCommand:(EventMessage)aMessage {
+  if (!mGeckoChild) {
+    return;
+  }
+  nsAutoRetainCocoaObject kungFuDeathGrip(self);
+  if (const RefPtr<TextEventDispatcher> dispatcher =
+          mGeckoChild->GetTextEventDispatcher()) {
+    (void)dispatcher->DispatchContentCommandEvent(aMessage);
+  }
+}
+
+- (void)cut:(id)aSender {
+  [self dispatchContentCommand:eContentCommandCut];
+}
+
+- (void)copy:(id)aSender {
+  [self dispatchContentCommand:eContentCommandCopy];
+}
+
+- (void)paste:(id)aSender {
+  [self dispatchContentCommand:eContentCommandPaste];
+}
+
+- (void)delete:(id)aSender {
+  [self dispatchContentCommand:eContentCommandDelete];
+}
+
+- (void)selectAll:(id)aSender {
+  [self dispatchContentCommand:eContentCommandSelectAll];
+}
+#endif
 
 - (void)viewsWindowDidBecomeKey {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
@@ -5697,6 +5775,10 @@ void nsCocoaWindow::Destroy() {
 
   nsCOMPtr<nsIWidget> kungFuDeathGrip(this);
 
+#ifdef MOZ_GECKOVIEW_MACOS
+  StopObservingHostWindow();
+#endif
+
   // Deal with the possibility that we're being destroyed while running modal.
   if (mModal) {
     SetModal(false);
@@ -5786,6 +5868,11 @@ void* nsCocoaWindow::GetNativeData(uint32_t aDataType) {
 bool nsCocoaWindow::IsVisible() const {
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
 
+#ifdef MOZ_GECKOVIEW_MACOS
+  if (mHostWindow) {
+    return mEmbeddedShown;
+  }
+#endif
   return mWindow && mWindow.isVisibleOrBeingShown;
 
   NS_OBJC_END_TRY_BLOCK_RETURN(false);
@@ -5893,6 +5980,16 @@ void nsCocoaWindow::Show(bool aState) {
   if (!mWindow) {
     return;
   }
+
+#ifdef MOZ_GECKOVIEW_MACOS
+  // Embedded, mWindow stays off screen (ordered in, it would sit over the
+  // host's view and take its clicks): showing the window shows the view.
+  if (mHostWindow) {
+    mEmbeddedShown = aState;
+    mChildView.hidden = !aState;
+    return;
+  }
+#endif
 
   // Early exit if our current visibility state is already the requested
   // state.
@@ -7543,13 +7640,20 @@ void nsCocoaWindow::DispatchOcclusionEvent() {
   // machinery relies on, and that re-evaluation happens while the window is
   // still key and main. Applying the override there would suppress the
   // reactivation and leave the docshell wedged.
+#ifdef MOZ_GECKOVIEW_MACOS
+  // Embedded, mWindow is off screen: what the user sees is the host window.
+  NSWindow* shownWindow = mHostWindow ? mHostWindow : mWindow;
+#else
+  NSWindow* shownWindow = mWindow;
+#endif
   bool keyOrMainNonFullscreen =
       !mInFullScreenMode && !mHasStartedNativeFullscreen &&
-      ([mWindow isKeyWindow] || [mWindow isMainWindow]);
+      ([shownWindow isKeyWindow] || [shownWindow isMainWindow]);
 
-  bool isVisible = [mWindow occlusionState] & NSWindowOcclusionStateVisible;
+  bool isVisible =
+      [shownWindow occlusionState] & NSWindowOcclusionStateVisible;
   if (mIsWaitingForFullscreenVisibility &&
-      (isVisible || ![NSApp isActive] || ![mWindow isKeyWindow])) {
+      (isVisible || ![NSApp isActive] || ![shownWindow isKeyWindow])) {
     mIsWaitingForFullscreenVisibility = false;
   }
 
@@ -7575,6 +7679,97 @@ void nsCocoaWindow::DispatchOcclusionEvent() {
     mWidgetListener->OcclusionStateChanged(mIsFullyOccluded);
   }
 }
+
+#ifdef MOZ_GECKOVIEW_MACOS
+void nsCocoaWindow::EmbedInHostView(NSView* aParent) {
+  NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
+  MOZ_RELEASE_ASSERT(mWindow && mChildView && aParent.window && !mHostWindow);
+
+  mHostWindow = aParent.window;
+  // Opening the session may have shown mWindow and made it key; from here
+  // its shown state is the view's (see Show), and key goes back to the window
+  // the user is looking at.
+  mEmbeddedShown = mWindow.isVisibleOrBeingShown;
+  mChildView.hidden = !mEmbeddedShown;
+  const bool wasKey = mWindow.isKeyWindow;
+  mWindow.embeddedInHost = YES;
+  [mWindow orderOut:nil];
+  if (wasKey) {
+    [mHostWindow makeKeyWindow];
+  }
+  [mChildView removeFromSuperview];
+  [aParent addSubview:mChildView positioned:NSWindowAbove relativeTo:nil];
+
+  // The host window has no WindowDelegate, so its key changes reach the
+  // ChildView through TopLevelWindowData's path for embedders.
+  [WindowDataMap.sharedWindowDataMap ensureDataForWindow:mHostWindow];
+
+  NSNotificationCenter* center = NSNotificationCenter.defaultCenter;
+  id (^observe)(NSNotificationName, void (^)()) =
+      ^(NSNotificationName aName, void (^aHandler)()) {
+        return [center addObserverForName:aName
+                                   object:mHostWindow
+                                    queue:nil
+                               usingBlock:^(NSNotification*) {
+                                 aHandler();
+                               }];
+      };
+  mHostWindowObservers = [@[
+    observe(NSWindowDidChangeOcclusionStateNotification,
+            ^{
+              DispatchOcclusionEvent();
+            }),
+    observe(NSWindowDidMoveNotification,
+            ^{
+              SyncEmbeddedWindowFrame();
+            }),
+    observe(NSWindowDidResizeNotification,
+            ^{
+              SyncEmbeddedWindowFrame();
+            }),
+    observe(NSWindowWillCloseNotification,
+            ^{
+              StopObservingHostWindow();
+              DispatchOcclusionEvent();
+            }),
+  ] retain];
+
+  SyncEmbeddedWindowFrame();
+  DispatchOcclusionEvent();
+
+  NS_OBJC_END_TRY_IGNORE_BLOCK;
+}
+
+void nsCocoaWindow::SetEmbeddedViewFrame(NSRect aFrame) {
+  MOZ_ASSERT(mHostWindow);
+  mChildView.frame = aFrame;
+  SyncEmbeddedWindowFrame();
+}
+
+// Keep mWindow's client area exactly where the embedded view is on screen:
+// Gecko lays out at the client size and places popups (menus, <select>
+// dropdowns, tooltips) relative to the client area's screen position.
+void nsCocoaWindow::SyncEmbeddedWindowFrame() {
+  if (!mHostWindow || mChildView.window != mHostWindow) {
+    return;
+  }
+  NSRect inWindow = [mChildView convertRect:mChildView.bounds toView:nil];
+  NSRect onScreen = [mHostWindow convertRectToScreen:inWindow];
+  NSRect frame = [mWindow frameRectForChildViewRect:onScreen];
+  if (!NSEqualRects(frame, mWindow.frame)) {
+    [mWindow setFrame:frame display:NO];
+  }
+}
+
+void nsCocoaWindow::StopObservingHostWindow() {
+  for (id observer in mHostWindowObservers) {
+    [NSNotificationCenter.defaultCenter removeObserver:observer];
+  }
+  [mHostWindowObservers release];
+  mHostWindowObservers = nil;
+  mHostWindow = nil;
+}
+#endif
 
 void nsCocoaWindow::ReportSizeEvent() {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
@@ -8632,6 +8827,18 @@ static NSMutableSet* gSwizzledFrameViewClasses = nil;
 @end
 
 @implementation BaseWindow
+
+#ifdef MOZ_GECKOVIEW_MACOS
+// Keyboard focus belongs to the host window that shows our content; the host
+// window's key state reaches the ChildView through TopLevelWindowData.
+- (BOOL)canBecomeKeyWindow {
+  return !self.embeddedInHost && [super canBecomeKeyWindow];
+}
+
+- (BOOL)canBecomeMainWindow {
+  return !self.embeddedInHost && [super canBecomeMainWindow];
+}
+#endif
 
 // AppKit clears NSWindowStyleMaskNonactivatingPanel from any window whose class
 // is not an NSPanel, in +[NSWindow _validateStyleMask:]. The Picture-in-Picture

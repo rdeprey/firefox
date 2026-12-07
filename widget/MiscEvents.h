@@ -84,6 +84,7 @@ class WidgetContentCommandEvent final : public WidgetGUIEvent {
       case eContentCommandDelete:
       case eContentCommandUndo:
       case eContentCommandRedo:
+      case eContentCommandSelectAll:
       case eContentCommandInsertText:
       case eContentCommandReplaceText:
       case eContentCommandPasteTransferable:

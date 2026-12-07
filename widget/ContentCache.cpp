@@ -1448,6 +1448,7 @@ void ContentCacheInParent::OnEventNeedingAckHandled(nsIWidget* aWidget,
       case eContentCommandDelete:
       case eContentCommandUndo:
       case eContentCommandRedo:
+      case eContentCommandSelectAll:
       case eContentCommandInsertText:
       case eContentCommandReplaceText:
         return false;

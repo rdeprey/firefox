@@ -36,6 +36,10 @@
 #include "nsTArray.h"
 #include "mozilla/Components.h"
 #include "nsIAppStartup.h"
+#include "nsCocoaWindow.h"
+
+#include <string>
+#include <vector>
 
 using namespace mozilla;
 using namespace mozilla::widget;
@@ -57,6 +61,8 @@ namespace mozilla::widget {
 bool RunGeckoViewEmbedderLoop();
 // Called from nsAppShell::Init in the parent process.
 void InitGeckoViewEmbedder();
+// Called from nsAppShell::Run when Gecko runs nested in the host's NSApp.
+void NotifyGeckoViewEmbedderReady();
 }  // namespace mozilla::widget
 
 namespace {
@@ -121,6 +127,69 @@ int GeckoViewMacMain(int aArgc, char** aArgv,
   config.appDataPath = nullptr;
 
   return bootstrap.inspect()->XRE_main(aArgc, aArgv, config);
+}
+
+static GeckoViewMacReady gEmbedderReady;
+static void* gEmbedderReadyContext;
+
+void mozilla::widget::NotifyGeckoViewEmbedderReady() {
+  if (gEmbedderReady) {
+    gEmbedderReady(gEmbedderReadyContext);
+  }
+}
+
+static NSEvent* WakeUpEvent() {
+  return [NSEvent otherEventWithType:NSEventTypeApplicationDefined
+                            location:NSMakePoint(0, 0)
+                       modifierFlags:0
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                             subtype:0
+                               data1:0
+                               data2:0];
+}
+
+void GeckoViewMacStart(int aArgc, char** aArgv,
+                       id<SwiftGeckoViewRuntime> aRuntime,
+                       GeckoViewMacReady aReady, void* aReadyContext) {
+  MOZ_RELEASE_ASSERT([NSThread isMainThread] && [NSApp isRunning]);
+  MOZ_RELEASE_ASSERT(!gRuntime, "Gecko can only start once per process");
+
+  gRuntime = [aRuntime retain];
+  gEmbedderReady = aReady;
+  gEmbedderReadyContext = aReadyContext;
+
+  std::vector<std::string> args(aArgv, aArgv + aArgc);
+
+  // XRE_main runs until Gecko quits, so it can't run under the caller, which
+  // is typically inside the host's event handler (tao queues every later
+  // event until its handler returns). A run loop block runs straight from the
+  // host's [NSApp run] instead. Not dispatch_async: while a main-queue block
+  // runs, GCD runs no other main-queue block, and AppKit and WebKit need them.
+  CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+    std::vector<std::string> owned = args;
+    std::vector<char*> argv;
+    for (std::string& arg : owned) {
+      argv.push_back(arg.data());
+    }
+    argv.push_back(nullptr);
+
+    auto bootstrap = GetBootstrap();
+    if (bootstrap.isErr()) {
+      printf_stderr("Couldn't load XPCOM.\n");
+      return;
+    }
+    BootstrapConfig config;
+    config.appData = &sAppData;
+    config.appDataPath = nullptr;
+    bootstrap.inspect()->XRE_main(int(owned.size()), argv.data(), config);
+
+    // Gecko has shut down. nsAppShell::Exit stopped NSApp, but [NSApp run]
+    // only notices after its next event.
+    [NSApp postEvent:WakeUpEvent() atStart:NO];
+  });
+  CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
 // What MacApplicationDelegate's applicationShouldTerminate: does in Firefox.
@@ -244,6 +313,23 @@ void RegisterSession(nsPIDOMWindowOuter* aOuterWindow, IOSView* aView) {
   }
 }
 @end
+
+static nsCocoaWindow* CocoaWindowOf(id<GeckoViewWindow> aWindow) {
+  GeckoViewWindowImpl* impl = (GeckoViewWindowImpl*)aWindow;
+  MOZ_RELEASE_ASSERT([impl isKindOfClass:[GeckoViewWindowImpl class]] &&
+                     impl->mWidget);
+  return static_cast<nsCocoaWindow*>(impl->mWidget.get());
+}
+
+void GeckoViewMacEmbedView(id<GeckoViewWindow> aWindow, NSView* aParent) {
+  MOZ_RELEASE_ASSERT(NS_IsMainThread());
+  CocoaWindowOf(aWindow)->EmbedInHostView(aParent);
+}
+
+void GeckoViewMacSetViewFrame(id<GeckoViewWindow> aWindow, CGRect aFrame) {
+  MOZ_RELEASE_ASSERT(NS_IsMainThread());
+  CocoaWindowOf(aWindow)->SetEmbeddedViewFrame(NSRectFromCGRect(aFrame));
+}
 
 id<GeckoViewWindow> GeckoViewOpenWindow(NSString* aId,
                                         id<SwiftEventDispatcher> aDispatcher,

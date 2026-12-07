@@ -18,6 +18,13 @@ void NativeMenuSupport::CreateNativeMenuBar(nsIWidget* aParent,
                                             dom::Element* aMenuBarElement) {
   MOZ_RELEASE_ASSERT(NS_IsMainThread(),
                      "Attempting to create native menu bar on wrong thread!");
+#ifdef MOZ_GECKOVIEW_MACOS
+  // The host app owns the menu bar. The fallback menu bar would add a Quit
+  // item to the host's application menu and take over that menu's delegate.
+  if (!aMenuBarElement) {
+    return;
+  }
+#endif
   if (aMenuBarElement) {
     aMenuBarElement->SetBoolAttr(nsGkAtoms::native, true);
   }

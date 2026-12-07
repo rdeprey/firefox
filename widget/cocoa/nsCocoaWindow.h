@@ -60,6 +60,13 @@ class TextInputHandler;
   nsTouchBar* mTouchBar;
 }
 
+#ifdef MOZ_GECKOVIEW_MACOS
+// Set while the window's content is shown in a host app's view
+// (nsCocoaWindow::EmbedInHostView): the window itself is off screen and must
+// never become key or main.
+@property(nonatomic) BOOL embeddedInHost;
+#endif
+
 - (void)importState:(NSDictionary*)aState;
 - (NSMutableDictionary*)exportState;
 - (void)setDrawsContentsIntoWindowFrame:(BOOL)aState;
@@ -488,6 +495,16 @@ class nsCocoaWindow final : public nsIWidget {
   void DispatchSizeModeEvent();
   void DispatchOcclusionEvent();
 
+#ifdef MOZ_GECKOVIEW_MACOS
+  // GeckoView for macOS: show this window's content in a view of a host app's
+  // window. mWindow stays off screen but keeps its client area where the
+  // view is on screen, so layout, coordinates and popups follow the view;
+  // focus and visibility follow the host window.
+  void EmbedInHostView(NSView* aParent);
+  // The embedded view's frame, in its parent's coordinates.
+  void SetEmbeddedViewFrame(NSRect aFrame);
+#endif
+
   // be notified that a some form of drag event needs to go into Gecko
   bool DragEvent(unsigned int aMessage, mozilla::gfx::Point aMouseGlobal,
                  UInt16 aKeyModifiers);
@@ -587,6 +604,15 @@ class nsCocoaWindow final : public nsIWidget {
       nullptr;  // our delegate for processing window msgs [STRONG]
   RefPtr<nsMenuBarX> mMenuBar;
   ChildView* mChildView = nullptr;  // Cocoa content view, [STRONG]
+#ifdef MOZ_GECKOVIEW_MACOS
+  // The window holding mChildView when embedded in a host app [WEAK]: cleared
+  // when it closes.
+  NSWindow* mHostWindow = nil;
+  NSArray* mHostWindowObservers = nil;  // [STRONG]
+  bool mEmbeddedShown = false;  // Show() state while embedded
+  void SyncEmbeddedWindowFrame();
+  void StopObservingHostWindow();
+#endif
 #ifdef ACCESSIBILITY
   // weak ref to this childview's associated mozAccessible for speed reasons
   // (we get queried for it *a lot* but don't want to own it)

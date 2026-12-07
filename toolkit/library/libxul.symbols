@@ -7,7 +7,10 @@ GeckoViewOpenWindow
 #endif
 #ifdef MOZ_GECKOVIEW_MACOS
 GeckoViewMacMain
+GeckoViewMacStart
 GeckoViewMacRequestQuit
+GeckoViewMacEmbedView
+GeckoViewMacSetViewFrame
 GeckoViewOpenWindow
 #endif
 #ifdef ANDROID

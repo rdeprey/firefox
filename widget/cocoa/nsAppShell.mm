@@ -48,6 +48,9 @@ bool RunGeckoViewEmbedderLoop();
 // GeckoViewMac.mm: keeps Gecko running with no windows open; the embedder
 // decides when the app quits.
 void InitGeckoViewEmbedder();
+// GeckoViewMac.mm: tells a host that started Gecko inside its own running
+// NSApp (GeckoViewMacStart) that sessions can now be opened.
+void NotifyGeckoViewEmbedderReady();
 }  // namespace mozilla::widget
 #endif
 #if !defined(RELEASE_OR_BETA) || defined(DEBUG)
@@ -504,6 +507,13 @@ nsresult nsAppShell::Init() {
       (XRE_GetProcessType() != GeckoProcessType_Content) &&
       (XRE_GetProcessType() != GeckoProcessType_RDD);
 
+#ifdef MOZ_GECKOVIEW_MACOS
+  // A host that started Gecko inside its running NSApp owns the menu bar.
+  if (mRunningCocoaEmbedded) {
+    isNSApplicationProcessType = false;
+  }
+#endif
+
   if (isNSApplicationProcessType) {
     // This call initializes NSApplication unless:
     // 1) we're using xre -- NSApp's already been initialized by
@@ -791,6 +801,15 @@ void nsAppShell::ScheduleNativeEventCallback() {
 // at least macOS 10.6.
 extern "C" EventAttributes GetEventAttributes(EventRef inEvent);
 
+// Whether NSApp has started its run loop. NSApp is a GeckoNSApplication unless
+// a host app created its own before starting Gecko (GeckoViewMacStart).
+static bool AppDidLaunch() {
+  if ([NSApp isKindOfClass:[GeckoNSApplication class]]) {
+    return [(GeckoNSApplication*)NSApp didLaunch];
+  }
+  return [NSApp isRunning];
+}
+
 // ProcessNextNativeEvent
 //
 // If aMayWait is false, process a single native event.  If it is true, run
@@ -844,7 +863,7 @@ bool nsAppShell::ProcessNextNativeEvent(bool aMayWait) {
                  "No autorelease pool for native event");
 
     uint32_t wakeupsBeforeWait = mNativeWakeups;
-    if (aMayWait && [[GeckoNSApplication sharedApplication] didLaunch]) {
+    if (aMayWait && AppDidLaunch()) {
       currentMode = [currentRunLoop currentMode];
       if (!currentMode) currentMode = NSDefaultRunLoopMode;
       NSEvent* nextEvent = [NSApp nextEventMatchingMask:NSEventMaskAny
@@ -1007,7 +1026,24 @@ nsAppShell::Run(void) {
   if (XRE_UseNativeEventProcessing()) {
     NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 #ifdef MOZ_GECKOVIEW_MACOS
-    if (XRE_IsParentProcess() && mozilla::widget::RunGeckoViewEmbedderLoop()) {
+    if (XRE_IsParentProcess() && mRunningCocoaEmbedded) {
+      // GeckoViewMacStart: the host's [NSApp run] is already on the stack,
+      // under this call. Serve its events here until Gecko quits; Exit sets
+      // mTerminated, and ProcessGeckoEvents then posts an event to wake us.
+      mozilla::widget::NotifyGeckoViewEmbedderReady();
+      while (!mTerminated) {
+        @autoreleasepool {
+          NSEvent* event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                              untilDate:[NSDate distantFuture]
+                                                 inMode:NSDefaultRunLoopMode
+                                                dequeue:YES];
+          if (event) {
+            [NSApp sendEvent:event];
+          }
+        }
+      }
+    } else if (XRE_IsParentProcess() &&
+               mozilla::widget::RunGeckoViewEmbedderLoop()) {
       // The embedder spun NSApp itself (e.g. a Tauri event loop) and it has
       // returned: the app is quitting.
     } else

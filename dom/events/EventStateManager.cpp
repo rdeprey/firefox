@@ -1485,6 +1485,7 @@ nsresult EventStateManager::PreHandleEvent(nsPresContext* aPresContext,
     case eContentCommandDelete:
     case eContentCommandUndo:
     case eContentCommandRedo:
+    case eContentCommandSelectAll:
     case eContentCommandPasteTransferable:
     case eContentCommandLookUpDictionary:
       DoContentCommandEvent(aEvent->AsContentCommandEvent());
@@ -7293,6 +7294,10 @@ nsresult EventStateManager::DoContentCommandEvent(
       break;
     case eContentCommandRedo:
       cmd = "cmd_redo";
+      maybeNeedToHandleInRemote = true;
+      break;
+    case eContentCommandSelectAll:
+      cmd = "cmd_selectAll";
       maybeNeedToHandleInRemote = true;
       break;
     case eContentCommandPasteTransferable:

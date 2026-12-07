@@ -350,6 +350,7 @@ NS_EVENT_MESSAGE(eContentCommandPaste)
 NS_EVENT_MESSAGE(eContentCommandDelete)
 NS_EVENT_MESSAGE(eContentCommandUndo)
 NS_EVENT_MESSAGE(eContentCommandRedo)
+NS_EVENT_MESSAGE(eContentCommandSelectAll)
 // eContentCommandInsertText tries to insert text with replacing selection
 // in focused editor.
 NS_EVENT_MESSAGE(eContentCommandInsertText)

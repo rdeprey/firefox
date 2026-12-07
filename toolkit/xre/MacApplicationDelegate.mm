@@ -179,6 +179,15 @@ void RegisterEarlyUserDefaults() {
 void SetupMacApplicationDelegate(bool* gRestartedByOS) {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
 
+#ifdef MOZ_GECKOVIEW_MACOS
+  // A host that started Gecko inside its own running NSApp
+  // (GeckoViewMacStart) keeps its app delegate: it handles reopen, open-URL
+  // and termination, and calls into Gecko for the quit.
+  if ([NSApp isRunning]) {
+    return;
+  }
+#endif
+
   // this is called during startup, outside an event loop, and therefore
   // needs an autorelease pool to avoid cocoa object leakage (bug 559075)
   mozilla::MacAutoreleasePool pool;

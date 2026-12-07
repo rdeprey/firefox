@@ -17,6 +17,11 @@ pref("toolkit.defaultChromeURI", "chrome://geckoview/content/geckoview.xhtml");
   pref("security.sandbox.logging.enabled", false);
 #endif
 
+// Gecko shares its process with the host app, so quitting must hand control
+// back to it (GeckoViewMacStart's caller, or GeckoViewMacMain's) rather than
+// end the process at profile-before-change, as release Firefox does for speed.
+pref("toolkit.shutdown.fastShutdownStage", 0);
+
 // Complete the page load progress bar at the first MozAfterPaint after
 // DOMContentLoaded, as on iOS.
 pref("page_load.progressbar_completion", 2);

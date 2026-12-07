@@ -123,6 +123,19 @@ int GeckoViewMacMain(int aArgc, char** aArgv,
   return bootstrap.inspect()->XRE_main(aArgc, aArgv, config);
 }
 
+// What MacApplicationDelegate's applicationShouldTerminate: does in Firefox.
+// Quit ends with nsAppShell::Exit, which stops NSApp, so the embedder's loop
+// returns into nsAppShell::Run and XRE_main finishes shutting down.
+void GeckoViewMacRequestQuit() {
+  MOZ_RELEASE_ASSERT(NS_IsMainThread());
+  nsCOMPtr<nsIAppStartup> appStartup = components::AppStartup::Service();
+  bool mayQuit = true;
+  appStartup->CanQuit(u""_ns, &mayQuit);
+  if (mayQuit) {
+    appStartup->Quit(nsIAppStartup::eForceQuit, 0);
+  }
+}
+
 // IOSView carries no UIKit code; it is the nsIGeckoViewView handed to
 // geckoview.xhtml as window.arguments[0] on both platforms.
 NS_IMPL_ISUPPORTS(IOSView, nsIGeckoViewEventDispatcher, nsIGeckoViewView)

@@ -571,8 +571,15 @@ nsresult nsAppShell::Init() {
 
   if (isNSApplicationProcessType && !gAppShellMethodsSwizzled) {
     // We should only replace the original terminate: method if we're not
-    // running in a Cocoa embedder. See bug 604901.
-    if (!mRunningCocoaEmbedded) {
+    // running in a Cocoa embedder. See bug 604901. A GeckoView embedder owns
+    // the app's lifecycle: its delegate's applicationShouldTerminate: calls
+    // GeckoViewMacRequestQuit, so AppKit's terminate: must still consult it.
+#ifdef MOZ_GECKOVIEW_MACOS
+    const bool cocoaEmbedded = true;
+#else
+    const bool cocoaEmbedded = mRunningCocoaEmbedded;
+#endif
+    if (!cocoaEmbedded) {
       nsToolkit::SwizzleMethods([NSApplication class], @selector(terminate:),
                                 @selector(nsAppShell_NSApplication_terminate:));
     }

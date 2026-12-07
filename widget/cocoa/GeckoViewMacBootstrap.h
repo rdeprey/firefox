@@ -39,6 +39,15 @@ MOZ_EXPORT int GeckoViewMacMain(int aArgc, char** aArgv,
                                 GeckoViewMacRunLoop aRunLoop,
                                 void* aRunLoopContext);
 
+/**
+ * Ask Gecko to quit, on the main thread. Gecko runs its quit sequence and then
+ * stops NSApp, so the host's run loop (aRunLoop) returns and GeckoViewMacMain
+ * finishes Gecko's shutdown before returning. The host must not exit the
+ * process itself, and must call this from applicationShouldTerminate: (Cmd-Q,
+ * logout), since Gecko's own app delegate is replaced by the host's.
+ */
+MOZ_EXPORT void GeckoViewMacRequestQuit(void);
+
 MOZ_END_EXTERN_C
 
 #endif /* GeckoViewMacBootstrap_h */

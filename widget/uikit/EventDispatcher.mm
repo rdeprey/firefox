@@ -84,7 +84,8 @@ nsresult BoxArray(JSContext* aCx, JS::Handle<JSObject*> aArray,
     }
     nsresult rv = BoxValue(aCx, valJS, valCF);
     NS_ENSURE_SUCCESS(rv, rv);
-    CFArrayAppendValue(array.get(), valCF.get());
+    // Like BoxObject: CF collections can't hold NULL, so null is kCFNull.
+    CFArrayAppendValue(array.get(), valCF ? valCF.get() : kCFNull);
   }
 
   // NOTE: A CFRetain() and CFRelease() could be avoided here if we could steal

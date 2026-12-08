@@ -545,8 +545,11 @@ class PromptDelegate {
     aCheckState
   ) {
     const btnMap = Array(3).fill(null);
-    const btnTitle = Array(3).fill(null);
-    const btnCustomTitle = Array(3).fill(null);
+    // The Apple EventDispatcher (widget/uikit/EventDispatcher.mm) can't box a
+    // null array element in builds without the BoxArray fix, so send "".
+    const noTitle = Services.appinfo.OS === "Darwin" ? "" : null;
+    const btnTitle = Array(3).fill(noTitle);
+    const btnCustomTitle = Array(3).fill(noTitle);
     const savedButtonId = [];
     for (let i = 0; i < 3; i++) {
       const btnFlags = aButtonFlags >> (i * 8);

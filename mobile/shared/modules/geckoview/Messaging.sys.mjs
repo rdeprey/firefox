@@ -77,10 +77,20 @@ DispatcherDelegate.prototype = {
         resolve = undefined;
         reject = undefined;
       };
+      // On Apple platforms the embedder shares Gecko's main thread and can
+      // answer later from its own UI code (a dialog's button), outside any
+      // Gecko task, where nothing runs this promise's reactions until the next
+      // task. Settle from a task instead. Remove once EventDispatcher.mm's
+      // callbacks run in a task, as Android's do.
+      const settle =
+        Services.appinfo.OS === "Darwin"
+          ? (...args) =>
+              Services.tm.dispatchToMainThread(() => onCallback(...args))
+          : onCallback;
       const callback = {
-        onSuccess: result => onCallback(resolve, result),
-        onError: error => onCallback(reject, error),
-        onFinalize: _ => onCallback(reject),
+        onSuccess: result => settle(resolve, result),
+        onError: error => settle(reject, error),
+        onFinalize: _ => settle(reject),
       };
       this.dispatch(aType, aMsg, callback, callback);
     });

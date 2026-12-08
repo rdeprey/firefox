@@ -25,3 +25,7 @@ pref("toolkit.shutdown.fastShutdownStage", 0);
 // Complete the page load progress bar at the first MozAfterPaint after
 // DOMContentLoaded, as on iOS.
 pref("page_load.progressbar_completion", 2);
+
+// Block popups the user didn't start, as Firefox (firefox.js) and Android
+// GeckoView (geckoview-prefs.js) do; Gecko's own default allows them.
+pref("dom.disable_open_during_load", true);

@@ -10761,10 +10761,13 @@
   value: true
   mirror: always
 
-# Whether to disable the jit within the main process
+# Whether to disable the jit within the main process. GeckoView for macOS
+# turns it off so its embedder's helper process (where the main process runs)
+# can be signed without com.apple.security.cs.allow-jit; pages run in content
+# processes, which keep theirs.
 - name: javascript.options.main_process_disable_jit
   type: bool
-#ifdef XP_IOS
+#if defined(XP_IOS) || defined(MOZ_GECKOVIEW_MACOS)
   value: true
 #else
   value: false

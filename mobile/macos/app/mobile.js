@@ -37,3 +37,35 @@ pref("page_load.progressbar_completion", 2);
 // Block popups the user didn't start, as Firefox (firefox.js) and Android
 // GeckoView (geckoview-prefs.js) do; Gecko's own default allows them.
 pref("dom.disable_open_during_load", true);
+
+// Security defaults Firefox sets in its frontend prefs (firefox.js) or only in
+// official builds, which an embedder doesn't get. Locked, like the sandbox.
+
+// Block http: scripts, styles and frames on https: pages; Gecko only blocks
+// them on Android by default.
+pref("security.mixed_content.block_active_content", true, locked);
+
+// No remote debugging or automation: unofficial builds turn the debugger on,
+// with no connection prompt, and an embedder never needs either.
+pref("devtools.debugger.remote-enabled", false, locked);
+pref("devtools.chrome.enabled", false, locked);
+pref("devtools.debugger.prompt-connection", true, locked);
+pref("remote.experimental.dynamicstart.enabled", false, locked);
+
+// No about:config: an embedder's settings aren't the user's to change.
+pref("general.aboutConfig.enable", false, locked);
+
+// A certificate error is final: no "Accept the Risk and Continue".
+pref("security.certerror.hideAddException", true, locked);
+
+// No add-ons. Nothing in the embedder installs them, and this build doesn't
+// require them to be signed.
+pref("xpinstall.enabled", false, locked);
+
+// Firefox's Enhanced Tracking Protection (standard): Total Cookie
+// Protection in every session, and known fingerprinters and cryptominers
+// blocked. Gecko's own default accepts every third-party cookie.
+pref("network.cookie.cookieBehavior", 5, locked);
+pref("network.cookie.cookieBehavior.pbmode", 5, locked);
+pref("privacy.trackingprotection.fingerprinting.enabled", true, locked);
+pref("privacy.trackingprotection.cryptomining.enabled", true, locked);

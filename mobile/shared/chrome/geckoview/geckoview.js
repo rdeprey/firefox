@@ -438,6 +438,15 @@ function createBrowser(settings) {
   browser.setAttribute("flex", "1");
   browser.setAttribute("maychangeremoteness", "true");
   browser.setAttribute("remote", "true");
+  // An embedder that draws its own backdrop (a macOS window with vibrancy
+  // behind the view) gets pages without an opaque default background. The
+  // chrome window goes transparent too, which makes the widget non-opaque
+  // (PresShell::SyncWindowPropertiesIfNeeded).
+  if (Services.prefs.getBoolPref("geckoview.embedder.transparent", false)) {
+    browser.setAttribute("transparent", "true");
+    document.documentElement.style.appearance = "none";
+    document.documentElement.style.backgroundColor = "transparent";
+  }
   const pipPlacement = settings.pictureInPictureToken
     ? GeckoViewPictureInPictureController.consumePlacement(
         settings.pictureInPictureToken

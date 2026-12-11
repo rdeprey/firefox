@@ -311,6 +311,7 @@ export class GeckoViewStartup {
               "GeckoView:Embedder:CheckNavigation",
             ]
           );
+          lazy.GeckoViewEmbedderHosts.init();
         }
 
         GeckoViewUtils.addLazyGetter(this, "GeckoViewAIFeatures", {

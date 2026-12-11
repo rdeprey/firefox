@@ -26,11 +26,37 @@ const { debug, warn } = GeckoViewUtils.initLogging("EmbedderHosts");
  * "GeckoView:OnLoadRequest" (the same question Android's GeckoView asks from
  * DocumentLoadListener, which only Android builds compile), and cancels the
  * ones the session handles.
+ *
+ * With the "geckoview.embedder.refuseBackgroundRequests" pref, read at
+ * startup so it covers Gecko's first requests, it refuses every http(s)
+ * request Gecko makes for itself (system principal, no session: remote
+ * settings, captive-portal checks, update pings) unless its host is in
+ * "geckoview.embedder.backgroundRequestHosts" (comma-separated). OCSP
+ * requests and the proxy auto-config file always pass: refusing them breaks
+ * revocation checks and proxied networks. Requests pages make, workers'
+ * included, carry the page's principal and are never refused here.
  */
 export const GeckoViewEmbedderHosts = {
   hosts: new Set(),
   checkNavigation: false,
+  refuseBackground: false,
+  backgroundHosts: new Set(),
   observing: false,
+
+  init() {
+    this.refuseBackground = Services.prefs.getBoolPref(
+      "geckoview.embedder.refuseBackgroundRequests",
+      false
+    );
+    this.backgroundHosts = new Set(
+      Services.prefs
+        .getStringPref("geckoview.embedder.backgroundRequestHosts", "")
+        .split(",")
+        .map(host => host.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    this.updateObserver();
+  },
 
   onEvent(aEvent, aData, aCallback) {
     debug`onEvent ${aEvent}`;
@@ -41,7 +67,13 @@ export const GeckoViewEmbedderHosts = {
     } else {
       return;
     }
-    const observe = this.hosts.size > 0 || this.checkNavigation;
+    this.updateObserver();
+    aCallback?.onSuccess();
+  },
+
+  updateObserver() {
+    const observe =
+      this.hosts.size > 0 || this.checkNavigation || this.refuseBackground;
     if (observe !== this.observing) {
       if (observe) {
         Services.obs.addObserver(this, "http-on-modify-request");
@@ -50,14 +82,23 @@ export const GeckoViewEmbedderHosts = {
       }
       this.observing = observe;
     }
-    aCallback?.onSuccess();
   },
 
   observe(aSubject) {
     const channel = aSubject.QueryInterface(Ci.nsIHttpChannel);
+    if (this.refuseBackground && this.isRefusedBackground(channel)) {
+      warn`${channel.URI.spec} refused: a background request`;
+      channel.cancel(Cr.NS_ERROR_ABORT);
+      return;
+    }
     const isHost = this.hosts.has(channel.URI.host);
+    // A document load with no parent: Gecko's own requests have no parent
+    // either, so isTopLevelLoad alone would count them.
     const isNavigation =
-      this.checkNavigation && channel.loadInfo.isTopLevelLoad;
+      this.checkNavigation &&
+      channel.loadInfo.isTopLevelLoad &&
+      channel.loadInfo.externalContentPolicyType ===
+        Ci.nsIContentPolicy.TYPE_DOCUMENT;
     if (!isHost && !isNavigation) {
       return;
     }
@@ -86,7 +127,48 @@ export const GeckoViewEmbedderHosts = {
     }
     aChannel.resume();
   },
+
+  /** Whether `aChannel` is a request Gecko makes for itself that isn't allowed. */
+  isRefusedBackground(aChannel) {
+    if (
+      !aChannel.loadInfo.triggeringPrincipal?.isSystemPrincipal ||
+      sessionDispatcher(aChannel) ||
+      this.backgroundHosts.has(aChannel.URI.host)
+    ) {
+      return false;
+    }
+    if (aChannel.QueryInterface(Ci.nsIHttpChannelInternal).isOCSP) {
+      return false;
+    }
+    return !isProxyConfig(aChannel.URI);
+  },
 };
+
+/** Whether `aURI` is the proxy auto-config file the network settings name. */
+function isProxyConfig(aURI) {
+  switch (Services.prefs.getIntPref("network.proxy.type", 0)) {
+    case Ci.nsIProtocolProxyService.PROXYCONFIG_PAC:
+      return (
+        aURI.spec ===
+        Services.prefs.getStringPref("network.proxy.autoconfig_url", "")
+      );
+    case Ci.nsIProtocolProxyService.PROXYCONFIG_WPAD:
+      return aURI.host === "wpad";
+    case Ci.nsIProtocolProxyService.PROXYCONFIG_SYSTEM:
+      try {
+        return (
+          aURI.spec ===
+          Cc["@mozilla.org/system-proxy-settings;1"].getService(
+            Ci.nsISystemProxySettings
+          ).PACURI
+        );
+      } catch {
+        return false;
+      }
+    default:
+      return false;
+  }
+}
 
 /** Whether the session handles (and so stops) the top-level load `aChannel`. */
 async function isRefused(aDispatcher, aChannel) {

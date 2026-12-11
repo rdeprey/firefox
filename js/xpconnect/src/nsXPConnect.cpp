@@ -56,8 +56,11 @@
 #  include <sys/mman.h>
 #endif
 
-#ifdef XP_IOS
+#if defined(XP_IOS) || defined(MOZ_GECKOVIEW_MACOS)
 #  include <CoreFoundation/CoreFoundation.h>
+#endif
+#ifdef MOZ_GECKOVIEW_MACOS
+#  include "mozilla/Preferences.h"
 #endif
 
 using namespace mozilla;
@@ -77,8 +80,9 @@ nsIPrincipal* nsXPConnect::gSystemPrincipal = nullptr;
 
 /***************************************************************************/
 
-#ifdef XP_IOS
-// Check if iOS LockdownMode is enabled, which blocks the JIT everywhere.
+#if defined(XP_IOS) || defined(MOZ_GECKOVIEW_MACOS)
+// Check if Lockdown Mode is enabled. On iOS it blocks the JIT everywhere; on
+// macOS it only changes WebKit, so an embedder has to follow it itself.
 static bool IsLockdownModeEnabled() {
   CFPropertyListRef prefValue = CFPreferencesCopyValue(
       CFSTR("LDMGlobalEnabled"), kCFPreferencesAnyApplication,
@@ -89,12 +93,41 @@ static bool IsLockdownModeEnabled() {
 }
 #endif
 
+#ifdef MOZ_GECKOVIEW_MACOS
+// Lockdown Mode turns off WebKit's JIT and some of the web platform in every
+// app on the Mac. Content processes can't read the setting from their sandbox,
+// so the parent turns the same things off for them before any of them starts.
+// The prefs are locked, so nothing changes them back until the next launch.
+static void FollowLockdownMode() {
+  if (!IsLockdownModeEnabled()) {
+    return;
+  }
+  static constexpr std::pair<const char*, bool> kLockdownPrefs[] = {
+      {"javascript.options.other_processes_disable_jit", true},
+      {"javascript.options.wasm", false},
+      {"webgl.disabled", true},
+      {"media.peerconnection.enabled", false},
+      {"gfx.downloadable_fonts.enabled", false},
+  };
+  for (const auto& [name, value] : kLockdownPrefs) {
+    mozilla::Preferences::SetBool(name, value, mozilla::PrefValueKind::Default);
+    mozilla::Preferences::Lock(name);
+  }
+}
+#endif
+
 static void InitJSEngine() {
 #if defined(ENABLE_JIT_SIMD) && \
     (defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_X86))
   // Update static engine preferences, such as AVX, before
   // `JS_InitWithFailureDiagnostic` is called.
   JS::SetAVXEnabled(mozilla::StaticPrefs::javascript_options_wasm_simd_avx());
+#endif
+
+#ifdef MOZ_GECKOVIEW_MACOS
+  if (XRE_IsParentProcess()) {
+    FollowLockdownMode();
+  }
 #endif
 
   if (XRE_IsParentProcess()

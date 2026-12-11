@@ -20,18 +20,28 @@ const { debug, warn } = GeckoViewUtils.initLogging("EmbedderHosts");
  *
  * Off until the embedder registers hosts with "GeckoView:Embedder:SetHosts";
  * an embedder showing the web never should.
+ *
+ * With "GeckoView:Embedder:CheckNavigation", it also asks the session about
+ * every top-level http(s) document load, redirects included, as
+ * "GeckoView:OnLoadRequest" (the same question Android's GeckoView asks from
+ * DocumentLoadListener, which only Android builds compile), and cancels the
+ * ones the session handles.
  */
 export const GeckoViewEmbedderHosts = {
   hosts: new Set(),
+  checkNavigation: false,
   observing: false,
 
   onEvent(aEvent, aData, aCallback) {
     debug`onEvent ${aEvent}`;
-    if (aEvent !== "GeckoView:Embedder:SetHosts") {
+    if (aEvent === "GeckoView:Embedder:SetHosts") {
+      this.hosts = new Set(aData.hosts.map(host => host.toLowerCase()));
+    } else if (aEvent === "GeckoView:Embedder:CheckNavigation") {
+      this.checkNavigation = !!aData.enabled;
+    } else {
       return;
     }
-    this.hosts = new Set(aData.hosts.map(host => host.toLowerCase()));
-    const observe = this.hosts.size > 0;
+    const observe = this.hosts.size > 0 || this.checkNavigation;
     if (observe !== this.observing) {
       if (observe) {
         Services.obs.addObserver(this, "http-on-modify-request");
@@ -45,33 +55,31 @@ export const GeckoViewEmbedderHosts = {
 
   observe(aSubject) {
     const channel = aSubject.QueryInterface(Ci.nsIHttpChannel);
-    if (!this.hosts.has(channel.URI.host)) {
+    const isHost = this.hosts.has(channel.URI.host);
+    const isNavigation =
+      this.checkNavigation && channel.loadInfo.isTopLevelLoad;
+    if (!isHost && !isNavigation) {
       return;
     }
     channel.suspend();
-    this.answer(channel);
+    this.handle(channel, isHost, isNavigation);
   },
 
-  async answer(aChannel) {
+  async handle(aChannel, aIsHost, aIsNavigation) {
     try {
       // Asked of the session the request is for, as an embedder serves its
-      // hosts per view (Tauri's scheme handlers are per webview).
+      // hosts and guards its navigation per view (Tauri's handlers are per
+      // webview).
       const dispatcher = sessionDispatcher(aChannel);
       if (!dispatcher) {
         throw new Error("not from a session");
       }
-      const response = await dispatcher.sendRequestForResult(
-        "GeckoView:Embedder:HostRequest",
-        {
-          url: aChannel.URI.spec,
-          method: aChannel.requestMethod,
-          headers: requestHeaders(aChannel),
-          body: requestBody(aChannel),
-        }
-      );
-      aChannel
-        .QueryInterface(Ci.nsIHttpChannelInternal)
-        .setResponseOverride(replacedResponse(response));
+      if (aIsNavigation && (await isRefused(dispatcher, aChannel))) {
+        debug`${aChannel.URI.spec} refused`;
+        aChannel.cancel(Cr.NS_BINDING_ABORTED);
+      } else if (aIsHost) {
+        await answer(dispatcher, aChannel);
+      }
     } catch (e) {
       warn`${aChannel.URI.spec} failed: ${e}`;
       aChannel.cancel(Cr.NS_ERROR_FAILURE);
@@ -79,6 +87,36 @@ export const GeckoViewEmbedderHosts = {
     aChannel.resume();
   },
 };
+
+/** Whether the session handles (and so stops) the top-level load `aChannel`. */
+async function isRefused(aDispatcher, aChannel) {
+  const { loadInfo } = aChannel;
+  const isRedirect = !!(aChannel.loadFlags & Ci.nsIChannel.LOAD_REPLACE);
+  return aDispatcher.sendRequestForResult("GeckoView:OnLoadRequest", {
+    uri: aChannel.URI.spec,
+    triggerUri: loadInfo.triggeringPrincipal?.URI?.spec ?? null,
+    where: Ci.nsIBrowserDOMWindow.OPEN_CURRENTWINDOW,
+    flags: isRedirect ? Ci.nsIWebNavigation.LOAD_FLAGS_IS_REDIRECT : 0,
+    hasUserGesture: loadInfo.hasValidUserGestureActivation,
+    isDirectNavigation: false,
+  });
+}
+
+/** Serves `aChannel` with the session's answer. */
+async function answer(aDispatcher, aChannel) {
+  const response = await aDispatcher.sendRequestForResult(
+    "GeckoView:Embedder:HostRequest",
+    {
+      url: aChannel.URI.spec,
+      method: aChannel.requestMethod,
+      headers: requestHeaders(aChannel),
+      body: requestBody(aChannel),
+    }
+  );
+  aChannel
+    .QueryInterface(Ci.nsIHttpChannelInternal)
+    .setResponseOverride(replacedResponse(response));
+}
 
 /** The event dispatcher of the session `aChannel` loads for, if any. */
 function sessionDispatcher(aChannel) {
@@ -101,12 +139,12 @@ function requestHeaders(aChannel) {
   return headers;
 }
 
-/** The request body, base64-encoded, or "" when there is none. */
+/** The request body, empty when there is none. */
 function requestBody(aChannel) {
   const stream =
     aChannel instanceof Ci.nsIUploadChannel ? aChannel.uploadStream : null;
   if (!stream) {
-    return "";
+    return new Uint8Array();
   }
   if (stream instanceof Ci.nsISeekableStream) {
     stream.seek(Ci.nsISeekableStream.NS_SEEK_SET, 0);
@@ -119,12 +157,12 @@ function requestBody(aChannel) {
   if (stream instanceof Ci.nsISeekableStream) {
     stream.seek(Ci.nsISeekableStream.NS_SEEK_SET, 0);
   }
-  return bytes.toBase64();
+  return bytes;
 }
 
 /**
- * @param {{status: number, statusText?: string, headers: Array<[string, string]>, body: string}} aResponse
- *        The embedder's answer; `body` is base64.
+ * @param {{status: number, statusText?: string, headers: Array<[string, string]>, body: Uint8Array}} aResponse
+ *        The embedder's answer.
  */
 function replacedResponse(aResponse) {
   const replaced = Cc[
@@ -135,7 +173,7 @@ function replacedResponse(aResponse) {
   for (const [name, value] of aResponse.headers) {
     replaced.setResponseHeader(name, value, true);
   }
-  replaced.responseBody = byteString(Uint8Array.fromBase64(aResponse.body));
+  replaced.responseBody = byteString(aResponse.body);
   return replaced;
 }
 

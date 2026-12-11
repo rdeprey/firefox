@@ -306,7 +306,10 @@ export class GeckoViewStartup {
 
           lazy.EventDispatcher.instance.registerListener(
             lazy.GeckoViewEmbedderHosts,
-            ["GeckoView:Embedder:SetHosts"]
+            [
+              "GeckoView:Embedder:SetHosts",
+              "GeckoView:Embedder:CheckNavigation",
+            ]
           );
         }
 

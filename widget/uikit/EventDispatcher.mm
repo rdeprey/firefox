@@ -300,8 +300,11 @@ nsresult UnboxValue(JSContext* aCx, CFTypeRef aData,
     const uint8_t* data = CFDataGetBytePtr((CFDataRef)aData);
 
     IgnoredErrorResult error;
-    dom::Uint8Array::Create(aCx, Span{data, length}, error);
-    return error.StealNSResult();
+    JSObject* array = dom::Uint8Array::Create(aCx, Span{data, length}, error);
+    if (!array) {
+      return error.Failed() ? error.StealNSResult() : NS_ERROR_OUT_OF_MEMORY;
+    }
+    aOut.setObject(*array);
   } else if (typeID == CFDictionaryGetTypeID()) {
     return UnboxBundle(aCx, (CFDictionaryRef)aData, aOut);
   } else if (typeID == CFArrayGetTypeID()) {

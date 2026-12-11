@@ -211,11 +211,19 @@ function sessionDispatcher(aChannel) {
     ?.eventDispatcher;
 }
 
+/**
+ * Android's event dispatcher carries neither arrays of arrays nor byte arrays
+ * from Java to JavaScript, so there headers travel as {name, value} bundles
+ * and response bodies as base64. Remove once widget/android's GeckoBundle
+ * conversions box both, as Apple's EventDispatcher.mm does.
+ */
+const isAndroid = Services.appinfo.OS === "Android";
+
 function requestHeaders(aChannel) {
   const headers = [];
   aChannel.visitRequestHeaders({
     visitHeader(name, value) {
-      headers.push([name, value]);
+      headers.push(isAndroid ? { name, value } : [name, value]);
     },
   });
   return headers;
@@ -244,7 +252,8 @@ function requestBody(aChannel) {
 
 /**
  * @param {{status: number, statusText?: string, headers: Array<[string, string]>, body: Uint8Array}} aResponse
- *        The embedder's answer.
+ *        The embedder's answer. On Android, headers are {name, value} objects
+ *        and the body is a base64 string (see isAndroid).
  */
 function replacedResponse(aResponse) {
   const replaced = Cc[
@@ -252,10 +261,14 @@ function replacedResponse(aResponse) {
   ].createInstance(Ci.nsIReplacedHttpResponse);
   replaced.responseStatus = aResponse.status;
   replaced.responseStatusText = aResponse.statusText ?? "";
-  for (const [name, value] of aResponse.headers) {
+  for (const header of aResponse.headers ?? []) {
+    const [name, value] = isAndroid ? [header.name, header.value] : header;
     replaced.setResponseHeader(name, value, true);
   }
-  replaced.responseBody = byteString(aResponse.body);
+  // atob already gives one char per byte.
+  replaced.responseBody = isAndroid
+    ? atob(aResponse.body ?? "")
+    : byteString(aResponse.body);
   return replaced;
 }
 

@@ -3921,9 +3921,15 @@ public class GeckoSession {
     return mShouldPinOnScreen;
   }
 
+  /**
+   * The session's event dispatcher. An embedder that shows its own app in the session (rather than
+   * the web) uses it to serve the app's hosts and script it: see GeckoViewEmbedder.sys.mjs and
+   * GeckoViewEmbedderHosts.sys.mjs for the "GeckoView:Embedder:*" messages.
+   *
+   * @return The session's EventDispatcher.
+   */
   @AnyThread
-  /* package */ @NonNull
-  EventDispatcher getEventDispatcher() {
+  public @NonNull EventDispatcher getEventDispatcher() {
     return mEventDispatcher;
   }
 

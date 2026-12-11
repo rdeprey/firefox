@@ -16,6 +16,8 @@ EXTRA_JS_MODULES += [
     "GeckoViewConsole.sys.mjs",
     "GeckoViewContent.sys.mjs",
     "GeckoViewContentBlocking.sys.mjs",
+    "GeckoViewEmbedder.sys.mjs",
+    "GeckoViewEmbedderHosts.sys.mjs",
     "GeckoViewIdentityCredential.sys.mjs",
     "GeckoViewIPProtection.sys.mjs",
     "GeckoViewMediaControl.sys.mjs",

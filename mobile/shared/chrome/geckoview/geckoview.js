@@ -622,6 +622,31 @@ function startup() {
       },
     },
     {
+      name: "GeckoViewEmbedder",
+      onInit: {
+        resource: "resource://gre/modules/GeckoViewEmbedder.sys.mjs",
+        actors: {
+          GeckoViewEmbedder: {
+            parent: {
+              esModuleURI: "resource:///actors/GeckoViewEmbedderParent.sys.mjs",
+            },
+            child: {
+              esModuleURI: "resource:///actors/GeckoViewEmbedderChild.sys.mjs",
+              events: {
+                DOMDocElementInserted: { capture: true },
+              },
+            },
+            allFrames: true,
+            messageManagerGroups: ["browsers"],
+            // The app's pages run in web content processes. The parent checks
+            // every message against the document's origin, so a compromised
+            // content process gets nothing it couldn't already ask for.
+            safeForUntrustedWebProcess: true,
+          },
+        },
+      },
+    },
+    {
       name: "GeckoViewTab",
       onInit: {
         resource: "resource://gre/modules/GeckoViewTab.sys.mjs",

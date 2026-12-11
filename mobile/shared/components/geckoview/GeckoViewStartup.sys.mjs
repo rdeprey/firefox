@@ -11,6 +11,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   ActorManagerParent: "resource://gre/modules/ActorManagerParent.sys.mjs",
   DoHController: "moz-src:///toolkit/components/doh/DoHController.sys.mjs",
   EventDispatcher: "resource://gre/modules/Messaging.sys.mjs",
+  GeckoViewEmbedderHosts:
+    "resource://gre/modules/GeckoViewEmbedderHosts.sys.mjs",
   PdfJs: "resource://pdf.js/PdfJs.sys.mjs",
   GeckoViewPreferences:
     "moz-src:///mobile/shared/components/geckoview/GeckoViewPreferences.sys.mjs",
@@ -300,6 +302,11 @@ export class GeckoViewStartup {
               "GeckoView:Preferences:RegisterObserver",
               "GeckoView:Preferences:UnregisterObserver",
             ]
+          );
+
+          lazy.EventDispatcher.instance.registerListener(
+            lazy.GeckoViewEmbedderHosts,
+            ["GeckoView:Embedder:SetHosts"]
           );
         }
 
